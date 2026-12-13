@@ -426,6 +426,15 @@
     const g = S.runs && p.uuid ? RL.playerGameplay(S.runs, p.uuid) : null;
     if (!g) return `<section class="panel"><h3>Gameplay</h3><p class="muted">No per-seed match data for this player yet.</p></section>`;
     const pts = RL.talkingPoints(g, fmtS);
+    const tr = S.traits ? RL.playerTraits(S.traits, p.uuid) : null;
+    if (tr && tr.chips.length) pts.unshift(`Runner type: ${tr.chips.slice(0, 3).map((c) => c.label).join(", ")}.`);
+    const traitsHtml = !tr ? (S.traits ? `<section class="panel"><h3>Runner traits</h3><p class="muted">Traits need at least ${S.traits.minRuns} league seeds (${g.n} so far).</p></section>` : "") : `
+      <section class="panel traits"><h3>Runner traits</h3>
+        <p class="muted small">Compared with all ${tr.pool} players who have ${S.traits.minRuns}+ league seeds. Speed is measured against the lobby on the same seed, so league and seed difficulty cancel out. Hover for details.</p>
+        <div class="chips">${tr.chips.map((c) => `<span class="chip ${c.tone}"${tipAttr(c.note)}>${esc(c.label)}</span>`).join("") || `<span class="muted">No standout traits: close to the middle of the pack everywhere.</span>`}</div>
+        <div class="axes">${tr.axes.map((a) => `<div class="axis"${tipAttr(`${a.label}: better than ${Math.round(a.p * 100)}% of players. ${a.note}`)}><span>${esc(a.label)}</span><div class="pbar2"><i style="width:${Math.max(2, a.p * 100)}%" class="${a.p >= 0.8 ? "hi" : a.p <= 0.2 ? "lo" : ""}"></i><b style="left:50%"></b></div><span class="num">${Math.round(a.p * 100)}</span></div>`).join("")}</div>
+        <p class="muted small">Bars are percentiles: 50 is the middle of the pack, higher is better.</p>
+      </section>`;
     const typeRows = g.types.map((t) => `<tr${tipAttr(`${t.label}: ${t.n} seeds played. Beats ${Math.round((t.beat || 0) * 100)}% of the lobby on average (a DNF beats nobody). Finishes ${Math.round(t.finishRate * 100)}% of them.`)}>
       <td>${esc(t.label)} ${g.favType === t ? `<span class="tag good">best</span>` : g.worstType === t ? `<span class="tag bad">worst</span>` : ""}</td>
       <td class="num">${t.n}</td>
@@ -454,6 +463,7 @@
       <section class="panel cheat"><div class="cheat-h"><h3>Commentator cheat sheet</h3><button id="copy-cheat" class="btn-s">Copy</button></div>
         <ul>${pts.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
         <p class="muted small">From ${g.n} league seeds (MCSR Ranked match timelines). Hover any number below for details.</p></section>
+      ${traitsHtml}
       <section class="cards">
         <div class="card"${tipAttr("Share of league seeds where they killed the dragon before the time limit.")}><div class="k">Finish rate</div><div class="v">${Math.round(g.finishRate * 100)}%</div><div class="s">${g.finished} of ${g.n} seeds</div></div>
         <div class="card"${tipAttr("Fastest completed league seed.")}><div class="k">League PB</div><div class="v">${fmtS(g.pb && g.pb.finish)}</div><div class="s">${g.pb ? `W${g.pb.seed.w} · ${esc(RL.TYPE_LABEL[g.pb.seed.type] || "")}` : ""}</div></div>
@@ -564,6 +574,7 @@
     S.model = RL.buildModel(S.data.weeks);
     S.gaps = RL.leagueGaps(S.model);
     S.runs = RL.buildRuns(window.RL_RUNS);
+    S.traits = S.runs ? RL.buildTraits(S.runs) : null;
     S.byUuid = new Map([...S.model.players.values()].filter((p) => p.uuid).map((p) => [p.uuid, p]));
     const badge = $("#data-badge");
     badge.innerHTML = S.data.offline ? `Saved data through week ${S.model.lastWeek} · live updates unavailable here` : S.live ? `<span class="dot live"></span> Week ${S.live.week} live` : `Up to date · week ${S.model.lastWeek} final`;

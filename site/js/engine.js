@@ -614,6 +614,7 @@
   };
 
   /** Short, quotable lines for a commentator. */
+  const PHASE = { overworld: "the overworld", nether: "the nether", stronghold: "the stronghold", end: "the End" };
   RL.talkingPoints = function (g, fmt) {
     if (!g) return [];
     const pts = [];
@@ -627,11 +628,11 @@
     if (g.shRuns >= 3) pts.push(`Long stronghold searches (likely mismeasures) in ${g.longSearch.length} of ${g.shRuns} runs that reached blind travel (${pctS(g.longSearch.length / g.shRuns)}).`);
     if (g.deaths) {
       const worst = Object.entries(g.deathPhases).sort((a, b) => b[1] - a[1])[0];
-      pts.push(`Dies in ${pctS(g.deathRuns / g.n)} of runs; most deaths happen in the ${worst[0]} (${worst[1]} of ${g.deaths}).`);
+      pts.push(`Dies in ${pctS(g.deathRuns / g.n)} of runs; most deaths happen in ${PHASE[worst[0]]} (${worst[1]} of ${g.deaths}).`);
     } else pts.push(`Has never died in a league seed (${g.n} seeds).`);
     if (g.dnf) {
       const where = Object.entries(g.dnfStages).sort((a, b) => b[1] - a[1])[0];
-      pts.push(`When a run doesn't finish, it usually ends in the ${where[0]} (${where[1]} of ${g.dnf}).`);
+      pts.push(`When a run doesn't finish, it usually stops in ${PHASE[where[0]]} (${where[1]} of ${g.dnf}).`);
     }
     if (g.sd != null) pts.push(`Consistency: finish times usually within ±${fmt(g.sd)} of their ${fmt(g.avgFinish)} average.`);
     return pts;
@@ -668,5 +669,148 @@
       deaths: top("deathsPer", false), mismeasure: top("longRate", false), cleanest: top("deathsPer", true),
       pbs: top("pb", true),
     };
+  };
+})(globalThis.RL);
+
+(function (RL) {
+  "use strict";
+  /**
+   * Runner traits: per-player style metrics, ranked as percentiles against every
+   * player with at least `minRuns` league seeds. Speed metrics compare each run
+   * with the rest of the lobby on the same seed, so league and seed difficulty cancel out.
+   */
+  const med = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const sd = (a) => { const m = mean(a); return a.length > 2 ? Math.sqrt(mean(a.map((x) => (x - m) ** 2))) : null; };
+
+  function seedRanks(seed) {
+    if (seed._ranks) return seed._ranks;
+    // place in the lobby at nether entry (players who never entered rank last)
+    const order = seed.runs.slice().sort((a, b) => (a.nether ?? 1e9) - (b.nether ?? 1e9));
+    const r = new Map();
+    order.forEach((run, i) => r.set(run, run.nether == null ? seed.field : i + 1));
+    seed._ranks = r;
+    return r;
+  }
+
+  function metrics(R, runs) {
+    const diffs = (i) => runs.map((r) => { const v = RL.segTime(r, RL.SEGMENTS[i]); const m = r.seed.segMed[RL.SEGMENTS[i].key]; return v != null && m != null ? v - m : null; }).filter((v) => v != null);
+    const neg = (v) => (v == null ? null : -v); // faster = higher score
+    const ow = diffs(0), nether = [1, 2, 3].map(diffs), sh = diffs(4), sh2 = diffs(5), end = diffs(6);
+    // nether as a whole: nether entry -> blind
+    const netherAll = runs.map((r) => {
+      if (r.nether == null || r.blind == null) return null;
+      const field = r.seed.runs.filter((x) => x.nether != null && x.blind != null).map((x) => x.blind - x.nether);
+      const m = med(field);
+      return m == null ? null : r.blind - r.nether - m;
+    }).filter((v) => v != null);
+    const beats = runs.map((r) => r.beat).filter((v) => v != null);
+    // places gained from nether entry to the finish, as a share of the lobby
+    const gained = runs.filter((r) => r.seed.field > 2 && r.nether != null).map((r) => {
+      const early = seedRanks(r.seed).get(r);
+      const final = r.place || r.seed.field;
+      return (early - final) / (r.seed.field - 1);
+    });
+    const shRuns = runs.filter((r) => RL.segTime(r, RL.SEGMENTS[4]) != null);
+    const long = shRuns.filter((r) => RL.segTime(r, RL.SEGMENTS[4]) > Math.max(90, 2 * (R.shMed[r.seed.l] || 60))).length;
+    const fin = runs.filter((r) => r.finish != null);
+    // type spread: best minus worst seed-type performance
+    const byType = {};
+    for (const r of runs) if (r.seed.type && r.beat != null) (byType[r.seed.type] = byType[r.seed.type] || []).push(r.beat);
+    const typeMeans = Object.values(byType).filter((a) => a.length >= 3).map(mean);
+    // late seeds in a week vs early seeds
+    const early = runs.filter((r) => r.seed.n <= 2 && r.beat != null).map((r) => r.beat);
+    const late = runs.filter((r) => r.seed.n >= 5 && r.beat != null).map((r) => r.beat);
+    // improvement: last third vs first third of their runs
+    const third = Math.floor(beats.length / 3);
+    const dnf = runs.filter((r) => r.finish == null);
+    return {
+      ow: neg(med(ow)), nether: neg(med(netherAll)), sh: neg(med(sh)), portal: neg(med(sh2)), end: neg(med(end)),
+      consistency: beats.length >= 6 ? -sd(beats) : null,
+      safety: -(runs.reduce((a, r) => a + r.deaths.length, 0) / runs.length),
+      finish: fin.length / runs.length,
+      closer: gained.length >= 6 ? mean(gained) : null,
+      measure: shRuns.length >= 6 ? -(long / shRuns.length) : null,
+      grit: dnf.length >= 3 ? -(dnf.filter((r) => r.forfeit != null).length / dnf.length) : null,
+      specialist: typeMeans.length >= 3 ? Math.max(...typeMeans) - Math.min(...typeMeans) : null,
+      stamina: early.length >= 3 && late.length >= 3 ? mean(late) - mean(early) : null,
+      trend: third >= 3 ? mean(beats.slice(-third)) - mean(beats.slice(0, third)) : null,
+      raw: { ow: med(ow), nether: med(netherAll), sh: med(sh), portal: med(sh2), end: med(end), beatSd: sd(beats), deathsPer: runs.reduce((a, r) => a + r.deaths.length, 0) / runs.length, gained: mean(gained), longRate: shRuns.length ? long / shRuns.length : null, shN: shRuns.length, forfeitShare: dnf.length ? dnf.filter((r) => r.forfeit != null).length / dnf.length : null, typeSpread: typeMeans.length >= 3 ? Math.max(...typeMeans) - Math.min(...typeMeans) : null, early: mean(early), late: mean(late), first: third >= 3 ? mean(beats.slice(0, third)) : null, last: third >= 3 ? mean(beats.slice(-third)) : null },
+    };
+  }
+
+  RL.buildTraits = function (R, minRuns = 10) {
+    if (!R) return null;
+    const all = [];
+    for (const [uuid, runs] of R.byUuid) if (runs.length >= minRuns) all.push({ uuid, n: runs.length, m: metrics(R, runs) });
+    const keys = Object.keys(all[0] ? all[0].m : {}).filter((k) => k !== "raw");
+    const pct = {};
+    for (const k of keys) {
+      const vals = all.map((a) => a.m[k]).filter((v) => v != null).sort((x, y) => x - y);
+      pct[k] = (v) => {
+        if (v == null || vals.length < 5) return null;
+        let lo = 0, hi = vals.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (vals[mid] < v) lo = mid + 1; else hi = mid; }
+        let eq = lo; while (eq < vals.length && vals[eq] === v) eq++;
+        return ((lo + eq) / 2) / vals.length; // mid-rank percentile, 0..1
+      };
+      // strict versions for trait chips, so a big tie (e.g. many players at 0) can't all qualify
+      pct[k].below = (v) => (v == null || vals.length < 5 ? null : vals.filter((x) => x < v).length / vals.length);
+      pct[k].atOrBelow = (v) => (v == null || vals.length < 5 ? null : vals.filter((x) => x <= v).length / vals.length);
+    }
+    const byUuid = new Map(all.map((a) => [a.uuid, a]));
+    return { minRuns, count: all.length, pct, byUuid };
+  };
+
+  const fmtS = (s) => { if (s == null) return "–"; const a = Math.abs(Math.round(s)); return a >= 60 ? Math.floor(a / 60) + ":" + String(a % 60).padStart(2, "0") : a + "s"; };
+  const pc = (v) => Math.round(v * 100) + "%";
+
+  /** Skill axes (0..1 percentiles) plus named trait chips for one player. */
+  RL.playerTraits = function (T, uuid) {
+    const me = T && T.byUuid.get(uuid);
+    if (!me) return null;
+    const m = me.m, raw = m.raw, P = (k) => T.pct[k](m[k]);
+    const vs = (d) => (d == null ? "" : d <= 0 ? `${fmtS(-d)} faster than the lobby` : `${fmtS(d)} slower than the lobby`);
+    const axes = [
+      { key: "ow", label: "Overworld", p: P("ow"), note: `Typically ${vs(raw.ow)} from spawn to the nether.` },
+      { key: "nether", label: "Nether", p: P("nether"), note: `Typically ${vs(raw.nether)} from nether entry to blind travel.` },
+      { key: "sh", label: "Stronghold finding", p: P("sh"), note: `Typically ${vs(raw.sh)} from blind travel to the stronghold.` },
+      { key: "portal", label: "Stronghold navigation", p: P("portal"), note: `Typically ${vs(raw.portal)} from the stronghold to the end portal.` },
+      { key: "end", label: "End fight", p: P("end"), note: `Typically ${vs(raw.end)} from entering the end to the kill.` },
+      { key: "consistency", label: "Consistency", p: P("consistency"), note: `How much their result swings from seed to seed (spread of lobby share beaten: ${raw.beatSd != null ? pc(raw.beatSd) : "–"}). Higher = steadier.` },
+      { key: "safety", label: "Safety", p: P("safety"), note: `${raw.deathsPer.toFixed(2)} deaths per seed. Higher = dies less.` },
+      { key: "closer", label: "Late-run gains", p: P("closer"), note: raw.gained == null ? "" : `On average they ${raw.gained >= 0 ? "gain" : "lose"} ${pc(Math.abs(raw.gained))} of the lobby in places between nether entry and the finish.` },
+    ].filter((a) => a.p != null);
+    const hiAt = (k, q) => { const v = T.pct[k].below(m[k]); return v != null && v >= q; };
+    const loAt = (k, q) => { const v = T.pct[k].atOrBelow(m[k]); return v != null && v <= q; };
+    const hi = (k) => hiAt(k, 0.8), lo = (k) => loAt(k, 0.2);
+    const chips = [];
+    const add = (tone, label, note) => chips.push({ tone, label, note });
+    if (hi("ow")) add("good", "Overworld demon", `Top ${pc(1 - P("ow"))} for overworld speed: ${vs(raw.ow)}.`);
+    if (hi("nether")) add("good", "Nether specialist", `Top ${pc(1 - P("nether"))} through the nether: ${vs(raw.nether)}.`);
+    if (hi("sh")) add("good", "Stronghold sniper", `Top ${pc(1 - P("sh"))} at finding the stronghold: ${vs(raw.sh)}.`);
+    if (hi("end")) add("good", "Dragon slayer", `Top ${pc(1 - P("end"))} in the end fight: ${vs(raw.end)}.`);
+    if (lo("ow")) add("bad", "Slow overworld", `Bottom ${pc(P("ow"))} for overworld speed: ${vs(raw.ow)}.`);
+    if (lo("sh")) add("bad", "Measuring woes", `Bottom ${pc(P("sh"))} at finding the stronghold: ${vs(raw.sh)}.`);
+    if (lo("end")) add("bad", "Shaky end fights", `Bottom ${pc(P("end"))} in the end: ${vs(raw.end)}.`);
+    if ((hi("measure") || (raw.longRate === 0 && raw.shN >= 15)) && raw.longRate != null) add("good", "Precise measurer", raw.longRate === 0 ? `Not a single long stronghold search in ${raw.shN} runs that reached blind travel.` : `Long stronghold searches in only ${pc(raw.longRate)} of runs.`);
+    if (lo("measure") && raw.longRate != null) add("bad", "Mismeasure-prone", `Long stronghold searches in ${pc(raw.longRate)} of runs that reached blind travel.`);
+    const fast = ["ow", "nether", "sh", "end"].map((k) => P(k)).filter((v) => v != null);
+    const fastAvg = fast.length ? mean(fast) : null;
+    if (lo("safety") && fastAvg != null && fastAvg >= 0.6) add("neutral", "High risk, high reward", `Fast splits but ${raw.deathsPer.toFixed(2)} deaths per seed.`);
+    else if (lo("safety")) add("bad", "Living dangerously", `${raw.deathsPer.toFixed(2)} deaths per seed, more than ${pc(1 - P("safety"))} of players.`);
+    if (hi("safety") && hiAt("finish", 0.6)) add("good", "Safe and steady", `Rarely dies (${raw.deathsPer.toFixed(2)} per seed) and finishes ${pc(m.finish)} of seeds.`);
+    if (hi("consistency")) add("good", "Metronome", "Results barely change from seed to seed.");
+    if (lo("consistency")) add("neutral", "Boom or bust", "Results swing a lot from seed to seed: capable of big wins and big misses.");
+    if (hi("closer")) add("good", "Closer", `Gains ${pc(raw.gained)} of the lobby in places after entering the nether.`);
+    if (lo("closer")) add("neutral", "Front-runner", `Usually ahead early, then gives back ${pc(-raw.gained)} of the lobby after the nether.`);
+    if (hi("grit")) add("good", "Never gives up", `Forfeits only ${pc(raw.forfeitShare)} of unfinished runs.`);
+    if (lo("grit")) add("neutral", "Quick to forfeit", `${pc(raw.forfeitShare)} of unfinished runs end in a forfeit.`);
+    if (hi("specialist")) add("neutral", "Seed-type specialist", `Big gap between best and worst seed type (${pc(raw.typeSpread)} of the lobby).`);
+    if (lo("specialist")) add("good", "All-rounder", "Performs about the same on every seed type.");
+    if (hiAt("stamina", 0.85)) add("good", "Strong late in the week", `Beats ${pc(raw.late)} of the lobby on seeds 5+ vs ${pc(raw.early)} on seeds 1–2.`);
+    if (loAt("stamina", 0.15)) add("neutral", "Strong early in the week", `Beats ${pc(raw.early)} of the lobby on seeds 1–2 but ${pc(raw.late)} on seeds 5+.`);
+    if (hiAt("trend", 0.85)) add("good", "On the rise", `Beats ${pc(raw.last)} of the lobby in recent seeds vs ${pc(raw.first)} in their first ones (even though moving up a league makes lobbies tougher).`);
+    return { n: me.n, axes, chips, pool: T.count };
   };
 })(globalThis.RL);

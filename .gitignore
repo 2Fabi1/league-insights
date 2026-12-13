@@ -1,4 +1,2 @@
 .claude/
 node_modules/
-# partial gameplay bundle until the full download is committed
-site/data/runs.js

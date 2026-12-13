@@ -251,3 +251,16 @@ details summary { cursor: pointer; }
 .hero.sub h2 { margin: 0 0 4px; font-size: 22px; }
 
 @media (max-width: 760px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .seg { grid-template-columns: 100px 40px 1fr 44px; gap: 6px; } }
+
+/* runner traits */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.chip { padding: 4px 12px; border-radius: 99px; font-weight: 600; font-size: 13px; border: 1px solid var(--line); background: var(--surface-2); }
+.chip.good { color: #7ee28c; border-color: rgba(10,172,35,.5); background: rgba(10,172,35,.1); }
+.chip.bad { color: #ff9a9a; border-color: rgba(220,60,61,.5); background: rgba(220,60,61,.1); }
+.chip.neutral { color: var(--warn); border-color: rgba(251,179,21,.45); background: rgba(251,179,21,.08); }
+.axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 4px 28px; }
+.axis { display: grid; grid-template-columns: 150px 1fr 30px; gap: 10px; align-items: center; padding: 4px 0; color: var(--text-2); }
+.pbar2 { position: relative; height: 12px; background: var(--surface-2); border-radius: 6px; }
+.pbar2 i { position: absolute; inset: 0 auto 0 0; background: #338ced; border-radius: 6px; }
+.pbar2 i.hi { background: #0aac23; } .pbar2 i.lo { background: #dc3c3d; }
+.pbar2 b { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--text-3); }
