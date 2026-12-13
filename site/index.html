@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>League Insights — power rankings & live predictions for MCSR Ranked Leagues</title>
+  <meta name="claude:search" content="An unofficial stats site for MCSR Ranked Leagues, a weekly Minecraft speedrunning league. It forecasts who will be promoted or demoted, shows cross-league power rankings, record lists and player profiles, and replays past weeks seed by seed. Dark dashboard with league-coloured tables, probability bars and charts.">
+  <meta name="description" content="Unofficial fan stats for MCSR Ranked Leagues: power rankings, fun statistics and live promotion/demotion predictions.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/predict"><span class="logo">▲▼</span> League Insights <small>unofficial</small></a>
+    <nav class="nav">
+      <a data-page="predict" href="#/predict">Predictions</a>
+      <a data-page="power" href="#/power">Power rankings</a>
+      <a data-page="stats" href="#/stats">Fun stats</a>
+      <a data-page="players" href="#/players">Players</a>
+    </nav>
+    <input id="gsearch" class="search" list="names" placeholder="Find a player…" aria-label="Find a player">
+    <datalist id="names"></datalist>
+    <span id="data-badge" class="badge"></span>
+  </header>
+  <main id="app">
+    <section class="loading"><div class="spinner"></div><p id="load-status">Loading league data…</p></section>
+  </main>
+  <footer>
+    Unofficial fan project. Not affiliated with MCSR Ranked Leagues, Mojang or Microsoft.
+    Data from the public <a href="https://rankedleagues.com/info/api" target="_blank" rel="noopener">Ranked Leagues API</a>; player heads from mc-heads.net.
+  </footer>
+  <script src="data/snapshot.js"></script>
+  <script src="data/runs.js" onerror="window.RL_RUNS=null"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
